@@ -70,11 +70,6 @@ export async function createCampaign(
         sender.minDelaySeconds
       );
 
-      const effectiveHourlyLimit = Math.min(
-        input.hourlyLimit,
-        sender.hourlyLimit
-      );
-
       const [campaign] = await tx
         .insert(campaigns)
         .values({
@@ -85,7 +80,7 @@ export async function createCampaign(
           body: input.body,
           startTime: input.startTime,
           delaySeconds: effectiveDelaySeconds,
-          hourlyLimit: effectiveHourlyLimit,
+          hourlyLimit: input.hourlyLimit,
           status: "scheduled",
           idempotencyKey: input.idempotencyKey,
         })

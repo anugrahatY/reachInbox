@@ -1,12 +1,8 @@
-import dotenv from "dotenv";
+import "../config/env.js";
 import { eq } from "drizzle-orm";
 
 import { db, closeDatabaseConnection } from "./index.js";
 import { users } from "./schema/users.js";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
 
 async function main() {
   const googleId = process.env.DEV_USER_GOOGLE_ID;

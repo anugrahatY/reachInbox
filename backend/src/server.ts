@@ -1,20 +1,17 @@
 
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import "./config/env.js";
 
 import queueDashboardRoutes from "./routes/queue-dashboard.routes.js";
 import campaignRoutes from "./routes/campaign.routes.js";
 import slackRoutes from "./routes/slack.routes.js";
 import searchRoutes from "./routes/search.routes.js";
+import dashboardRoutes from "./routes/dashboard.routes.js";
 
 import {
   initializeEmailIndex,
 } from "./services/elasticsearch.service.js";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
 
 const app = express();
 
@@ -43,13 +40,16 @@ app.get("/", (_req, res) => {
 app.use("/api/campaigns", campaignRoutes);
 app.use("/api/slack", slackRoutes);
 app.use("/api/search", searchRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 app.use("/admin/queues", queueDashboardRoutes);
 
 const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
-  await initializeEmailIndex();
+  await initializeEmailIndex().catch((error) => {
+    console.error("Elasticsearch index initialization failed; API will continue:", error);
+  });
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`ReachInbox API running on port ${PORT}`);

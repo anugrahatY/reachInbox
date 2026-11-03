@@ -59,6 +59,13 @@ storage/
 .vscode/
 .idea/
 
+# Local agent instructions and scratch notes
+AGENTS.md
+AGENTS.local.md
+*.scratch.md
+IMPLEMENTATION_STATUS.md
+docs/decisions.md
+
 # OS
 
 .DS_Store

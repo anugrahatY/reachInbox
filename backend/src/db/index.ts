@@ -1,12 +1,8 @@
-import dotenv from "dotenv";
+import "../config/env.js";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 
 import * as schema from "./schema/index.js";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
 
 const { Pool } = pg;
 

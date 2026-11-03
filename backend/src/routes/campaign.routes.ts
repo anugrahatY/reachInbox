@@ -2,19 +2,14 @@ import { Router, Request, Response } from "express";
 
 import { createCampaignSchema } from "../utils/campaign.validation.js";
 import { createCampaign } from "../services/campaign.service.js";
+import { requireAuth, authenticatedUserId } from "../middleware/auth.middleware.js";
 
 const router = Router();
+router.use(requireAuth);
 
 router.post("/", async (req: Request, res: Response) => {
   try {
-    const userId = process.env.DEV_USER_ID;
-
-    if (!userId) {
-      return res.status(500).json({
-        success: false,
-        message: "DEV_USER_ID is not configured",
-      });
-    }
+    const userId = authenticatedUserId(res);
 
     const validation = createCampaignSchema.safeParse(req.body);
 

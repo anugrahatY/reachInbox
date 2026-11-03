@@ -1,9 +1,5 @@
-import dotenv from "dotenv";
+import "../config/env.js";
 import {Redis} from "ioredis";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
 
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 

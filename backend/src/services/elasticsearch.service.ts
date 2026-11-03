@@ -1,10 +1,6 @@
 
-import dotenv from "dotenv";
 import { Client } from "@elastic/elasticsearch";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
+import "../config/env.js";
 
 const node =
   process.env.ELASTICSEARCH_URL ??

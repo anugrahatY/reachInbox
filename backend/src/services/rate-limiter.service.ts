@@ -5,10 +5,12 @@ const reserveScript = `
 local time = redis.call("TIME")
 local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
 
-local limit = tonumber(ARGV[1])
-local delay = tonumber(ARGV[2])
+local senderLimit = tonumber(ARGV[1])
+local campaignLimit = tonumber(ARGV[2])
+local globalLimit = tonumber(ARGV[3])
+local delay = tonumber(ARGV[4])
 
-local reservationExists = redis.call("EXISTS", KEYS[3])
+local reservationExists = redis.call("EXISTS", KEYS[5])
 
 if reservationExists == 1 then
   return {1, 0, "none"}
@@ -16,26 +18,34 @@ end
 
 local windowStart = math.floor(now / 3600000) * 3600000
 local windowEnd = windowStart + 3600000
-local counterKey = KEYS[1] .. ":" .. tostring(windowStart)
+local senderCounterKey = KEYS[1] .. ":" .. tostring(windowStart)
+local campaignCounterKey = KEYS[2] .. ":" .. tostring(windowStart)
+local globalCounterKey = KEYS[3] .. ":" .. tostring(windowStart)
 
-local count = tonumber(redis.call("GET", counterKey) or "0")
+local senderCount = tonumber(redis.call("GET", senderCounterKey) or "0")
+local campaignCount = tonumber(redis.call("GET", campaignCounterKey) or "0")
+local globalCount = tonumber(redis.call("GET", globalCounterKey) or "0")
 
-if count >= limit then
+if (globalLimit > 0 and globalCount >= globalLimit) or senderCount >= senderLimit or campaignCount >= campaignLimit then
   return {0, windowEnd - now, "hourly_limit"}
 end
 
-local nextSendAt = tonumber(redis.call("GET", KEYS[2]) or "0")
+local nextSendAt = tonumber(redis.call("GET", KEYS[4]) or "0")
 
 if now < nextSendAt then
   return {0, nextSendAt - now, "min_delay"}
 end
 
-redis.call("INCR", counterKey)
-redis.call("PEXPIRE", counterKey, windowEnd - now + 60000)
-redis.call("SET", KEYS[3], "1", "EX", 7200)
+redis.call("INCR", senderCounterKey)
+redis.call("INCR", campaignCounterKey)
+if globalLimit > 0 then redis.call("INCR", globalCounterKey) end
+redis.call("PEXPIRE", senderCounterKey, windowEnd - now + 60000)
+redis.call("PEXPIRE", campaignCounterKey, windowEnd - now + 60000)
+if globalLimit > 0 then redis.call("PEXPIRE", globalCounterKey, windowEnd - now + 60000) end
+redis.call("SET", KEYS[5], "1", "EX", 7200)
 
 if delay > 0 then
-  redis.call("SET", KEYS[2], tostring(now + delay), "PX", delay + 1000)
+  redis.call("SET", KEYS[4], tostring(now + delay), "PX", delay + 1000)
 end
 
 return {1, 0, "none"}
@@ -49,12 +59,18 @@ export interface RateLimitResult {
 
 export async function reserveSendSlot(
   senderId: string,
+  campaignId: string,
   emailId: string,
-  hourlyLimit: number,
+  senderHourlyLimit: number,
+  campaignHourlyLimit: number,
+  globalHourlyLimit: number | null,
   minDelaySeconds: number
 ): Promise<RateLimitResult> {
-  if (!Number.isInteger(hourlyLimit) || hourlyLimit < 1) {
-    throw new Error("Hourly limit must be a positive integer");
+  if (!Number.isInteger(senderHourlyLimit) || senderHourlyLimit < 1 || !Number.isInteger(campaignHourlyLimit) || campaignHourlyLimit < 1) {
+    throw new Error("Sender and campaign hourly limits must be positive integers");
+  }
+  if (globalHourlyLimit !== null && (!Number.isInteger(globalHourlyLimit) || globalHourlyLimit < 1)) {
+    throw new Error("Global hourly limit must be a positive integer");
   }
 
   if (!Number.isFinite(minDelaySeconds) || minDelaySeconds < 0) {
@@ -63,11 +79,15 @@ export async function reserveSendSlot(
 
   const result = await redisConnection.eval(
     reserveScript,
-    3,
+    5,
     `rate-limit:sender:${senderId}:hour`,
+    `rate-limit:campaign:${campaignId}:hour`,
+    "rate-limit:global:hour",
     `rate-limit:sender:${senderId}:next`,
     `rate-limit:reservation:${emailId}`,
-    String(hourlyLimit),
+    String(senderHourlyLimit),
+    String(campaignHourlyLimit),
+    String(globalHourlyLimit ?? 0),
     String(Math.ceil(minDelaySeconds * 1000))
   ) as [number, number, string];
 

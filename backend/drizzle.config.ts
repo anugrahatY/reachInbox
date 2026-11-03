@@ -1,9 +1,5 @@
-import dotenv from "dotenv";
+import "./src/config/env.js";
 import { defineConfig } from "drizzle-kit";
-
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
 
 if (!process.env.DIRECT_URL) {
   throw new Error("DIRECT_URL is missing");

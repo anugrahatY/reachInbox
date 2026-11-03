@@ -8,20 +8,11 @@ import { redisConnection } from "../queue/redis.js";
 import { encryptSlackToken } from "../services/slack-crypto.service.js";
 import { decryptSlackToken } from "../services/slack-crypto.service.js";
 import { WebClient } from "@slack/web-api";
+import { requireAuth, authenticatedUserId } from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-function getUserId(): string {
-  const userId = process.env.DEV_USER_ID;
-
-  if (!userId) {
-    throw new Error("DEV_USER_ID is missing");
-  }
-
-  return userId;
-}
-
-router.get("/connect", async (_req, res) => {
+router.get("/connect", requireAuth, async (_req, res) => {
   const clientId = process.env.SLACK_CLIENT_ID;
   const redirectUri = process.env.SLACK_REDIRECT_URI;
 
@@ -34,7 +25,7 @@ router.get("/connect", async (_req, res) => {
 
   await redisConnection.set(
     `slack:oauth:state:${state}`,
-    getUserId(),
+    authenticatedUserId(res),
     "EX",
     600
   );
@@ -46,9 +37,9 @@ router.get("/connect", async (_req, res) => {
     state,
   });
 
-  res.redirect(
-    `https://slack.com/oauth/v2/authorize?${params.toString()}`
-  );
+  res.json({
+    authorizeUrl: `https://slack.com/oauth/v2/authorize?${params.toString()}`,
+  });
 });
 
 router.get("/callback", async (req, res) => {
@@ -135,6 +126,8 @@ router.get("/callback", async (req, res) => {
   res.redirect(`${process.env.FRONTEND_URL}/settings?slack=connected`);
 });
 
+router.use(requireAuth);
+
 router.get("/status", async (_req, res) => {
   const [integration] = await db
     .select({
@@ -144,7 +137,7 @@ router.get("/status", async (_req, res) => {
       connected: slackIntegrations.connected,
     })
     .from(slackIntegrations)
-    .where(eq(slackIntegrations.userId, getUserId()))
+    .where(eq(slackIntegrations.userId, authenticatedUserId(res)))
     .limit(1);
 
   res.json({
@@ -158,7 +151,7 @@ router.get("/channels", async (_req, res) => {
   const [integration] = await db
     .select()
     .from(slackIntegrations)
-    .where(eq(slackIntegrations.userId, getUserId()))
+    .where(eq(slackIntegrations.userId, authenticatedUserId(res)))
     .limit(1);
 
   if (!integration?.connected) {
@@ -194,7 +187,7 @@ router.post("/channel", async (req, res) => {
   const [integration] = await db
     .select()
     .from(slackIntegrations)
-    .where(eq(slackIntegrations.userId, getUserId()))
+    .where(eq(slackIntegrations.userId, authenticatedUserId(res)))
     .limit(1);
 
   if (!integration?.connected) {
@@ -229,7 +222,7 @@ router.post("/channel", async (req, res) => {
 router.delete("/disconnect", async (_req, res) => {
   await db
     .delete(slackIntegrations)
-    .where(eq(slackIntegrations.userId, getUserId()));
+    .where(eq(slackIntegrations.userId, authenticatedUserId(res)));
 
   res.json({ success: true });
 });

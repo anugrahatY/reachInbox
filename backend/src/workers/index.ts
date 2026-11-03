@@ -1,5 +1,5 @@
 
-import dotenv from "dotenv";
+import "../config/env.js";
 import { Worker, Job, DelayedError } from "bullmq";
 import { and, eq } from "drizzle-orm";
 
@@ -11,6 +11,7 @@ import {
 import { emails } from "../db/schema/emails.js";
 import { campaigns } from "../db/schema/campaigns.js";
 import { senders } from "../db/schema/senders.js";
+import { outboxEvents } from "../db/schema/outbox.js";
 
 import {
   EMAIL_QUEUE_NAME,
@@ -25,7 +26,6 @@ import {
 
 import {
   sendEmail,
-  verifySMTPConnection,
 } from "../services/email.service.js";
 
 import {
@@ -37,24 +37,23 @@ import {
 } from "../services/slack.service.js";
 
 import {
-  indexEmail,
-} from "../services/elasticsearch.service.js";
-
-import {
   startOutboxPublisher,
   stopOutboxPublisher,
 } from "../queue/outbox.runner.js";
 
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
-
 const concurrency = Number(
   process.env.WORKER_CONCURRENCY ?? 5
 );
+const configuredGlobalLimit = process.env.GLOBAL_HOURLY_LIMIT;
+const globalHourlyLimit = configuredGlobalLimit === undefined || configuredGlobalLimit === ""
+  ? null
+  : Number(configuredGlobalLimit);
 
 if (!Number.isInteger(concurrency) || concurrency < 1) {
   throw new Error("WORKER_CONCURRENCY must be a positive integer");
+}
+if (globalHourlyLimit !== null && (!Number.isInteger(globalHourlyLimit) || globalHourlyLimit < 1)) {
+  throw new Error("GLOBAL_HOURLY_LIMIT must be a positive integer when configured");
 }
 
 async function processEmail(
@@ -110,13 +109,12 @@ async function processEmail(
         )
       );
 
+    await db.update(campaigns)
+      .set({ status: "failed", updatedAt: new Date() })
+      .where(eq(campaigns.id, record.campaign.id));
+
     return;
   }
-
-  const hourlyLimit = Math.min(
-    record.campaign.hourlyLimit,
-    record.sender.hourlyLimit
-  );
 
   const minDelaySeconds = Math.max(
     record.campaign.delaySeconds,
@@ -125,8 +123,11 @@ async function processEmail(
 
   const reservation = await reserveSendSlot(
     record.sender.id,
+    record.campaign.id,
     emailId,
-    hourlyLimit,
+    record.sender.hourlyLimit,
+    record.campaign.hourlyLimit,
+    globalHourlyLimit,
     minDelaySeconds
   );
 
@@ -142,7 +143,7 @@ async function processEmail(
         userId: record.campaign.userId,
         senderId: record.sender.id,
         senderEmail: record.sender.email,
-        hourlyLimit,
+        hourlyLimit: Math.min(record.sender.hourlyLimit, record.campaign.hourlyLimit, globalHourlyLimit ?? Number.MAX_SAFE_INTEGER),
       }).catch((error) => {
         console.error(
           "Unable to send Slack notification:",
@@ -189,9 +190,13 @@ async function processEmail(
 
     return;
   }
+  await db.update(campaigns)
+    .set({ status: "processing", updatedAt: new Date() })
+    .where(eq(campaigns.id, record.campaign.id));
 
   try {
     const result = await sendEmail(
+      record.sender,
       email.recipient,
       email.subject,
       email.body
@@ -199,17 +204,59 @@ async function processEmail(
 
     const sentAt = new Date();
 
-    await db
-      .update(emails)
-      .set({
-        status: "sent",
-        sentAt,
-        providerMessageId: result.messageId,
-        error: null,
-        attempts: job.attemptsMade + 1,
-        updatedAt: sentAt,
-      })
-      .where(eq(emails.id, emailId));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(emails)
+        .set({
+          status: "sent",
+          sentAt,
+          providerMessageId: result.messageId,
+          error: null,
+          attempts: job.attemptsMade + 1,
+          updatedAt: sentAt,
+        })
+        .where(and(eq(emails.id, emailId), eq(emails.status, "processing")));
+
+      await tx.insert(outboxEvents).values({
+        eventType: "email.index",
+        aggregateId: emailId,
+        payload: {
+          emailId: email.id,
+          userId: record.campaign.userId,
+          campaignId: record.campaign.id,
+          senderId: record.sender.id,
+          recipient: email.recipient,
+          subject: email.subject,
+          body: email.body,
+          status: "sent",
+          scheduledAt: email.scheduledAt.toISOString(),
+          sentAt: sentAt.toISOString(),
+          createdAt: email.createdAt.toISOString(),
+        },
+        status: "pending",
+      });
+
+      const unfinished = await tx.$count(emails, and(
+        eq(emails.campaignId, record.campaign.id),
+        // Sent and terminally failed messages no longer keep a campaign active.
+        // Processing messages remain unfinished while another worker delivers them.
+        eq(emails.status, "scheduled")
+      ));
+      const processing = await tx.$count(emails, and(
+        eq(emails.campaignId, record.campaign.id),
+        eq(emails.status, "processing")
+      ));
+      if (unfinished === 0 && processing === 0) {
+        const failed = await tx.$count(emails, and(
+          eq(emails.campaignId, record.campaign.id),
+          eq(emails.status, "failed")
+        ));
+        await tx.update(campaigns).set({
+          status: failed > 0 ? "failed" : "completed",
+          updatedAt: sentAt,
+        }).where(eq(campaigns.id, record.campaign.id));
+      }
+    });
 
     console.log(
       `Email sent successfully: ${emailId}`
@@ -218,31 +265,6 @@ async function processEmail(
     if (result.previewUrl) {
       console.log(
         `Ethereal preview: ${result.previewUrl}`
-      );
-    }
-
-    try {
-      await indexEmail({
-        emailId: email.id,
-        userId: record.campaign.userId,
-        campaignId: record.campaign.id,
-        senderId: record.sender.id,
-        recipient: email.recipient,
-        subject: email.subject,
-        body: email.body,
-        status: "sent",
-        scheduledAt: email.scheduledAt.toISOString(),
-        sentAt: sentAt.toISOString(),
-        createdAt: email.createdAt.toISOString(),
-      });
-
-      console.log(
-        `Email indexed successfully: ${emailId}`
-      );
-    } catch (error) {
-      console.error(
-        `Elasticsearch indexing failed for ${emailId}:`,
-        error instanceof Error ? error.message : error
       );
     }
 
@@ -267,6 +289,21 @@ async function processEmail(
         updatedAt: new Date(),
       })
       .where(eq(emails.id, emailId));
+
+    if (isFinalAttempt) {
+      const unfinished = await db.$count(emails, and(
+        eq(emails.campaignId, record.campaign.id),
+        eq(emails.status, "scheduled")
+      ));
+      const processing = await db.$count(emails, and(
+        eq(emails.campaignId, record.campaign.id),
+        eq(emails.status, "processing")
+      ));
+      if (unfinished === 0 && processing === 0) {
+        await db.update(campaigns).set({ status: "failed", updatedAt: new Date() })
+          .where(eq(campaigns.id, record.campaign.id));
+      }
+    }
 
     console.error(
       `Email delivery failed: ${emailId}`,
@@ -347,10 +384,6 @@ process.on("SIGINT", () => {
 });
 
 async function start() {
-  await verifySMTPConnection();
-
-  console.log("SMTP connection verified");
-
   void worker.run();
 
   void startOutboxPublisher();

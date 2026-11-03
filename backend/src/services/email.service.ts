@@ -1,52 +1,49 @@
-import dotenv from "dotenv";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
+import type { Sender } from "../db/schema/senders.js";
+import { decryptSmtpPassword } from "./smtp-crypto.service.js";
 
-dotenv.config({
-  path: process.env.ENV_FILE ?? "../.env",
-});
+const transports = new Map<string, Transporter>();
 
-const host = process.env.SMTP_HOST;
-const port = Number(process.env.SMTP_PORT ?? 587);
-const user = process.env.SMTP_USER;
-const pass = process.env.SMTP_PASS;
+function getTransport(sender: Sender): Transporter {
+  const cached = transports.get(sender.id);
+  if (cached) return cached;
 
-if (!host || !user || !pass) {
-  throw new Error("SMTP configuration is incomplete");
-}
-
-export const transporter = nodemailer.createTransport({
-  host,
-  port,
-  secure: port === 465,
-
-  auth: {
-    user,
-    pass,
-  },
-});
-
-export async function verifySMTPConnection() {
-  await transporter.verify();
-
-  console.log("SMTP connection verified");
+  const transport = nodemailer.createTransport({
+    host: sender.smtpHost,
+    port: sender.smtpPort,
+    secure: sender.smtpPort === 465,
+    auth: {
+      user: sender.smtpUsername,
+      pass: decryptSmtpPassword(sender.smtpPasswordEncrypted),
+    },
+  });
+  transports.set(sender.id, transport);
+  return transport;
 }
 
 export async function sendEmail(
+  sender: Sender,
   recipient: string,
   subject: string,
   body: string
 ) {
-  const info = await transporter.sendMail({
-    from: `"ReachInbox Test" <${user}>`,
+  const info = await getTransport(sender).sendMail({
+    from: sender.name
+      ? `"${sender.name.replace(/[\r\n"\\]/g, "")}" <${sender.email}>`
+      : sender.email,
     to: recipient,
     subject,
     text: body,
   });
 
   console.log("Email accepted by SMTP:", info.messageId);
-
   return {
     messageId: info.messageId,
     previewUrl: nodemailer.getTestMessageUrl(info),
   };
+}
+
+export async function verifySMTPConnection(sender: Sender) {
+  await getTransport(sender).verify();
+  console.log(`SMTP connection verified for sender ${sender.id}`);
 }
