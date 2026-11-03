@@ -54,6 +54,36 @@ The backfill reads sent rows from PostgreSQL in batches and re-indexes by stable
 
 All user-scoped routes verify a Neon Auth JWT and derive the local user identity from its verified subject. The browser must not send a user ID.
 
+## Architecture overview
+
+### Scheduling and restart persistence
+
+1. The authenticated campaign API validates the request and writes the campaign, its recipient email rows, and `email.send` outbox events in one PostgreSQL transaction. A client idempotency key prevents duplicate campaign creation on request retries.
+2. The worker process runs an outbox publisher. It claims pending events in small batches with database row locks (`SKIP LOCKED`) and enqueues each send as a BullMQ job using the email UUID as the stable job ID.
+3. BullMQ stores queued and delayed jobs in Redis. A job's delay is based on its scheduled timestamp; rate-limited jobs are moved to a later eligible time and remain in the queue.
+4. On delivery, the worker conditionally changes the email from `scheduled` to `processing`, sends through the selected sender's SMTP transport, then stores the result in PostgreSQL. Sent status and the Elasticsearch indexing outbox event are committed together.
+
+PostgreSQL is the source of truth for campaigns, email status, and pending outbox work. Redis-backed BullMQ retains queued/delayed work across API or worker restarts; when the worker starts again, its outbox publisher can enqueue any still-pending database events. Stable job IDs and the database status transition guard duplicate processing. SMTP cannot guarantee exactly-once delivery if a worker crashes after the SMTP server accepts a message but before success is committed.
+
+### Rate limits and concurrency
+
+`WORKER_CONCURRENCY` sets the number of email jobs a worker may process in parallel (defaults to 5). BullMQ applies that concurrency per worker process, so multiple worker processes can scale delivery independently.
+
+Before SMTP, each worker calls a Redis Lua script to reserve capacity atomically across workers. It checks per-sender and per-campaign hourly limits, plus the optional `GLOBAL_HOURLY_LIMIT`; the effective hourly cap is the lowest applicable cap. The same reservation enforces the larger of sender and campaign minimum delays. Redis server time is used for fixed UTC clock-hour windows. A rejected reservation moves the BullMQ job to its next eligible time instead of failing or dropping it. Reservations are keyed by email UUID to make retries idempotent. Fixed clock-hour windows can allow bursts across adjacent hour boundaries, and a crash after reservation can consume a slot.
+
+## Implemented feature map
+
+| Area | Features | Main implementation |
+|---|---|---|
+| Backend: scheduler | Campaign scheduling API; future start times; BullMQ delayed send jobs; rescheduling for minimum delay and hourly limits | `src/routes/campaign.routes.ts`, `src/services/campaign.service.ts`, `src/queue/` |
+| Backend: persistence | Transactional campaign, recipient, and outbox writes; PostgreSQL source of truth; stable email IDs; conditional status transitions; durable search-index outbox and rerunnable backfill | `src/services/campaign.service.ts`, `src/db/`, `src/queue/outbox.publisher.ts`, `src/scripts/backfill-elasticsearch.ts` |
+| Backend: rate limiting | Atomic Redis Lua reservations for sender, campaign, and optional global hourly caps; minimum delay; Slack notification on hourly limit | `src/services/rate-limiter.service.ts`, `src/workers/index.ts`, `src/services/slack.service.ts` |
+| Backend: concurrency and delivery | Separate BullMQ worker; configurable per-process concurrency; per-sender SMTP transport with encrypted stored credentials; retry and graceful shutdown paths | `src/workers/index.ts`, `src/services/email.service.ts`, `src/services/smtp-crypto.service.ts` |
+| Backend: auth, search, integrations | Neon Auth JWT verification and ownership-scoped dashboard/campaign/search/Slack routes; Elasticsearch search; protected Bull Board | `src/middleware/`, `src/routes/`, `src/services/elasticsearch.service.ts`, `src/server.ts` |
+| Frontend | Google login gate; authenticated profile and logout; overview dashboard; campaign compose with CSV/text recipients and scheduling controls; campaign, scheduled, and sent tables; Elasticsearch search; sender and Slack settings | `../frontend/app/`, `../frontend/components/`, `../frontend/lib/` |
+
+Google login and authenticated frontend workflows require the Neon Auth URL, Google provider, trusted frontend origin, and backend JWKS configuration. Slack connection and notifications require Slack OAuth credentials. These integrations are implemented but need their external configuration for end-to-end use.
+
 ## Reliability notes
 
 - Campaign, recipient and outbox inserts share one database transaction. A worker publishes delayed BullMQ jobs and sends SMTP independently.
