@@ -1,8 +1,16 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 
+import queueDashboardRoutes from "./routes/queue-dashboard.routes.js";
 import campaignRoutes from "./routes/campaign.routes.js";
+import slackRoutes from "./routes/slack.routes.js";
+import searchRoutes from "./routes/search.routes.js";
+
+import {
+  initializeEmailIndex,
+} from "./services/elasticsearch.service.js";
 
 dotenv.config({
   path: process.env.ENV_FILE ?? "../.env",
@@ -33,21 +41,45 @@ app.get("/", (_req, res) => {
 });
 
 app.use("/api/campaigns", campaignRoutes);
+app.use("/api/slack", slackRoutes);
+app.use("/api/search", searchRoutes);
+
+app.use("/admin/queues", queueDashboardRoutes);
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const server = app.listen(PORT, "0.0.0.0", () => {
-  console.log(`ReachInbox API running on port ${PORT}`);
-});
+async function startServer() {
+  await initializeEmailIndex();
 
-async function shutdown() {
-  console.log("Shutting down API...");
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log(`ReachInbox API running on port ${PORT}`);
+  });
 
-  server.close(() => {
-    console.log("API server closed");
-    process.exit(0);
+  let shuttingDown = false;
+
+  async function shutdown() {
+    if (shuttingDown) return;
+
+    shuttingDown = true;
+
+    console.log("Shutting down API...");
+
+    server.close(() => {
+      console.log("API server closed");
+      process.exit(0);
+    });
+  }
+
+  process.on("SIGTERM", () => {
+    void shutdown();
+  });
+
+  process.on("SIGINT", () => {
+    void shutdown();
   });
 }
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+startServer().catch((error) => {
+  console.error("API startup failed:", error);
+  process.exit(1);
+});
