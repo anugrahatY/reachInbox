@@ -1,7 +1,18 @@
+import { Suspense } from "react"
+import { connection } from "next/server"
 import { auth } from "@/lib/auth/server"
 import { signOut } from "@/app/account/actions"
 
-export default async function AccountPage() {
+export default function AccountPage() {
+  return (
+    <Suspense fallback={<main className="grid min-h-svh place-items-center text-sm text-muted-foreground">Loading your account…</main>}>
+      <AuthenticatedAccount />
+    </Suspense>
+  )
+}
+
+async function AuthenticatedAccount() {
+  await connection()
   const { data: session } = await auth.getSession()
 
   return (
