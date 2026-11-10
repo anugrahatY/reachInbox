@@ -43,6 +43,8 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
   const [channels, setChannels] = useState<{ id: string; name: string }[]>([]);
   const [channelId, setChannelId] = useState("");
   const [showSenderForm, setShowSenderForm] = useState(false);
+  const [verifyingSenderId, setVerifyingSenderId] = useState<string | null>(null);
+  const [senderVerification, setSenderVerification] = useState<{ senderId: string; success: boolean; message: string } | null>(null);
   const [senderForm, setSenderForm] = useState({ email: "", name: "", smtpHost: "", smtpPort: 587, smtpUsername: "", smtpPassword: "", hourlyLimit: 100, minDelaySeconds: 2 });
   const parsed = useMemo(() => parseRecipients(rawRecipients), [rawRecipients]);
 
@@ -123,6 +125,18 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Sender could not be saved"); }
     finally { setBusy(false); }
   }
+  async function verifySender(senderId: string) {
+    setVerifyingSenderId(senderId);
+    setSenderVerification(null);
+    try {
+      const result = await api<{ success: boolean; message: string }>(`/api/dashboard/senders/${senderId}/verify`, { method: "POST" });
+      setSenderVerification({ senderId, success: true, message: result.message });
+    } catch (cause) {
+      setSenderVerification({ senderId, success: false, message: cause instanceof Error ? cause.message : "SMTP verification failed." });
+    } finally {
+      setVerifyingSenderId(null);
+    }
+  }
   async function logout() { const auth = getAuthClient(); if (!auth) return; await auth.adapter.signOut(); setUser(null); router.refresh(); }
   async function login() {
     const auth = getAuthClient();
@@ -151,7 +165,7 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
         {slack.connected ? <><p>Connected to <b>{slack.teamName ?? "Slack workspace"}</b></p><label>Notification channel<select value={channelId} onChange={(e) => setChannelId(e.target.value)}><option value="">Choose a channel</option>{channels.map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}</select></label><div className="inline-form"><button className="button secondary" disabled={!channelId || busy} onClick={async () => { setBusy(true); try { await api("/api/slack/channel", { method: "POST", body: JSON.stringify({ channelId }) }); await loadSlack(); } catch (e) { setError(e instanceof Error ? e.message : "Save failed"); } finally { setBusy(false); } }}>Save channel</button><button className="text-button danger" onClick={async () => { await api("/api/slack/disconnect", { method: "DELETE" }); setSlack({ connected: false, teamName: null, channelId: null }); setChannels([]); }}>Disconnect</button></div></> : <button className="button primary" onClick={() => void slackConnect()}>Connect Slack</button>}
         <p className="fine-print">Reconnect or change your channel any time.</p></section>
         <section className="settings-card"><div className="section-heading"><div><p className="eyebrow">SENDING ACCOUNTS</p><h2>Your senders</h2><p className="muted">SMTP passwords are encrypted before they are stored.</p></div><button className="button secondary" onClick={() => setShowSenderForm((value) => !value)}>{showSenderForm ? "Close" : "＋ Add sender"}</button></div>
-          {!senders.length && <p className="muted">No senders have been added yet.</p>}{senders.map((sender) => <p key={sender.id} className="sender-row"><b>{sender.name ?? sender.email}</b><span>{sender.email} · {sender.isActive ? "Active" : "Inactive"}</span></p>)}
+          {!senders.length && <p className="muted">No senders have been added yet.</p>}{senders.map((sender) => <div key={sender.id} className="sender-entry"><div className="sender-row"><div className="sender-info"><b>{sender.name ?? sender.email}</b><span>{sender.email} · {sender.isActive ? "Active" : "Inactive"}</span></div><button type="button" className="button secondary" disabled={!sender.isActive || verifyingSenderId !== null} onClick={() => void verifySender(sender.id)}>{verifyingSenderId === sender.id ? "Verifying…" : "Verify SMTP"}</button></div>{senderVerification?.senderId === sender.id && <p className={`sender-verification ${senderVerification.success ? "success" : "failure"}`} role="status">{senderVerification.message}</p>}</div>)}
           {showSenderForm && <form className="compose-form" onSubmit={(e) => void createSender(e)}><label>Sender email<input type="email" required value={senderForm.email} onChange={(e) => setSenderForm({ ...senderForm, email: e.target.value })}/></label><label>Display name<input value={senderForm.name} onChange={(e) => setSenderForm({ ...senderForm, name: e.target.value })}/></label><div className="form-grid"><label>SMTP host<input required value={senderForm.smtpHost} onChange={(e) => setSenderForm({ ...senderForm, smtpHost: e.target.value })}/></label><label>SMTP port<input type="number" min={1} max={65535} value={senderForm.smtpPort} onChange={(e) => setSenderForm({ ...senderForm, smtpPort: Number(e.target.value) })}/></label><label>Username<input required value={senderForm.smtpUsername} onChange={(e) => setSenderForm({ ...senderForm, smtpUsername: e.target.value })}/></label></div><label>SMTP password<input type="password" required autoComplete="new-password" value={senderForm.smtpPassword} onChange={(e) => setSenderForm({ ...senderForm, smtpPassword: e.target.value })}/></label><div className="form-grid"><label>Hourly limit<input type="number" min={1} value={senderForm.hourlyLimit} onChange={(e) => setSenderForm({ ...senderForm, hourlyLimit: Number(e.target.value) })}/></label><label>Minimum delay (seconds)<input type="number" min={0} value={senderForm.minDelaySeconds} onChange={(e) => setSenderForm({ ...senderForm, minDelaySeconds: Number(e.target.value) })}/></label></div><button className="button primary" disabled={busy}>{busy ? "Saving…" : "Save sender"}</button></form>}
         </section></> : <div className="content-area">
         {section === "overview" && <><div className="welcome-row"><p className="muted">Here’s what’s happening with your outreach today.</p><button className="button primary" onClick={() => { setError(""); setCompose(true); }}>＋ Compose campaign</button></div><div className="stats-grid"><Stat label="Scheduled emails" value={queuedCount} icon="✉"/><Stat label="Sent emails" value={sentCount} icon="✓"/><Stat label="Campaigns" value={campaigns.length} icon="▤"/></div><section className="panel"><Heading eyebrow="YOUR OUTREACH" title="Recent campaigns" action="View all →" onAction={() => setSection("campaigns")}/><CampaignTable rows={campaigns.slice(0, 5)}/></section><section className="panel"><Heading eyebrow="LATEST ACTIVITY" title="Recent emails" action="View sent →" onAction={() => setSection("sent")}/><EmailTable rows={emails.slice(0, 6)}/></section></>}

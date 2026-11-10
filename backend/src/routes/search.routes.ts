@@ -49,6 +49,7 @@ router.get("/emails", async (req: Request, res: Response) => {
     const ids = result.results.flatMap((document) => document?.emailId ? [document.emailId] : []);
     const records = ids.length ? await db.select({
       id: emails.id,
+      campaignId: emails.campaignId,
       campaignName: campaigns.name,
       senderEmail: senders.email,
       recipient: emails.recipient,

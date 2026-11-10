@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { campaigns } from "../db/schema/campaigns.js";
 import { emails } from "../db/schema/emails.js";
@@ -7,6 +7,7 @@ import { senders } from "../db/schema/senders.js";
 import { requireAuth, authenticatedUserId } from "../middleware/auth.middleware.js";
 import { createSenderSchema } from "../utils/sender.validation.js";
 import { encryptSmtpPassword } from "../services/smtp-crypto.service.js";
+import { verifySMTPConnection } from "../services/email.service.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -62,8 +63,51 @@ router.post("/senders", async (req, res) => {
   }
 });
 
-router.get("/campaigns", async (_req, res) => {
-  const rows = await db.select({
+router.post("/senders/:id/verify", async (req, res) => {
+  const senderId = req.params.id;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(senderId)) {
+    res.status(400).json({ success: false, message: "Invalid sender ID" });
+    return;
+  }
+  const [sender] = await db.select().from(senders).where(and(
+    eq(senders.id, senderId),
+    eq(senders.userId, authenticatedUserId(res)),
+  )).limit(1);
+  if (!sender) {
+    res.status(404).json({ success: false, message: "Sender not found" });
+    return;
+  }
+  if (!sender.isActive) {
+    res.status(400).json({ success: false, message: "Sender is inactive" });
+    return;
+  }
+  try {
+    await verifySMTPConnection(sender);
+    res.json({ success: true, message: "SMTP connection verified" });
+  } catch (error) {
+    console.error("SMTP verification failed for sender:", sender.id, error instanceof Error ? error.message : "unknown error");
+    res.status(502).json({ success: false, message: "SMTP connection could not be verified. Check the sender host, port, and credentials." });
+  }
+});
+router.get("/campaigns", async (req, res) => {
+  const requestedStatus = typeof req.query.status === "string" ? req.query.status : "all";
+  if (requestedStatus !== "all" && requestedStatus !== "active") {
+    res.status(400).json({ success: false, message: "Invalid campaign status filter" });
+    return;
+  }
+  const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+  const page = Number(req.query.page ?? 1);
+  const limit = Number(req.query.limit ?? 20);
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    res.status(400).json({ success: false, message: "Invalid pagination parameters" });
+    return;
+  }
+  const owner = authenticatedUserId(res);
+  const where = requestedStatus === "active"
+    ? and(eq(campaigns.userId, owner), inArray(campaigns.status, ["scheduled", "processing"]))
+    : eq(campaigns.userId, owner);
+  const total = await db.$count(campaigns, where);
+  const campaignsQuery = db.select({
     campaign: {
       id: campaigns.id,
       name: campaigns.name,
@@ -76,9 +120,10 @@ router.get("/campaigns", async (_req, res) => {
     totalEmails: db.$count(emails, eq(emails.campaignId, campaigns.id)),
   }).from(campaigns)
     .innerJoin(senders, eq(campaigns.senderId, senders.id))
-    .where(eq(campaigns.userId, authenticatedUserId(res)))
+    .where(where)
     .orderBy(desc(campaigns.createdAt));
-  res.json({ success: true, data: rows });
+  const rows = hasPagination ? await campaignsQuery.limit(limit).offset((page - 1) * limit) : await campaignsQuery;
+  res.json({ success: true, data: rows, total, page, limit });
 });
 
 router.get("/emails", async (req, res) => {
@@ -95,6 +140,9 @@ router.get("/emails", async (req, res) => {
   }
   const owner = authenticatedUserId(res);
   const emailStatus = requestedStatus === "all" ? undefined : requestedStatus as typeof emails.$inferSelect.status;
+  const [{ total }] = await db.select({ total: count() }).from(emails)
+    .innerJoin(campaigns, and(eq(emails.campaignId, campaigns.id), eq(campaigns.userId, owner)))
+    .where(emailStatus === undefined ? eq(campaigns.userId, owner) : and(eq(campaigns.userId, owner), eq(emails.status, emailStatus)));
   const rows = await db.select({
     id: emails.id,
     campaignId: emails.campaignId,
@@ -113,7 +161,7 @@ router.get("/emails", async (req, res) => {
     .orderBy(desc(emails.scheduledAt))
     .limit(limit)
     .offset((page - 1) * limit);
-  res.json({ success: true, data: rows, page, limit });
+  res.json({ success: true, data: rows, page, limit, total: Number(total) });
 });
 
 export default router;

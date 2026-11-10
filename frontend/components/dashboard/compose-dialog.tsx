@@ -1,12 +1,14 @@
 "use client"
 
-import { useRef, useState, type FormEvent, type ChangeEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react"
 import { ClockIcon, FileCsvIcon, UsersThreeIcon, XIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { parseEmailLeads } from "@/lib/email-leads"
 import { scheduleCampaign } from "@/lib/dashboard-api"
+import { api, type Sender } from "@/lib/api"
+import { DatePickerTime } from "@/components/ui/date-picker-time"
 
 type Props = {
   onClose: () => void
@@ -16,7 +18,7 @@ type Props = {
 function localDateTimeAfter(minutes: number) {
   const date = new Date(Date.now() + minutes * 60_000)
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
-  return date.toISOString().slice(0, 16)
+  return date.toISOString().slice(0, 19)
 }
 
 const labelClass = "mb-1.5 block text-sm font-medium"
@@ -24,7 +26,10 @@ const helperClass = "mt-1 text-xs text-muted-foreground"
 
 export function ComposeDialog({ onClose, onScheduled }: Props) {
   const fileInput = useRef<HTMLInputElement>(null)
-  const senderId = process.env.NEXT_PUBLIC_DEFAULT_SENDER_ID ?? ""
+  const [senders, setSenders] = useState<Sender[]>([])
+  const [senderId, setSenderId] = useState("")
+  const [isLoadingSenders, setIsLoadingSenders] = useState(true)
+  const [senderLoadError, setSenderLoadError] = useState<string | null>(null)
   const [subject, setSubject] = useState("")
   const [body, setBody] = useState("")
   const [emails, setEmails] = useState<string[]>([])
@@ -35,6 +40,25 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
   const [hourlyLimit, setHourlyLimit] = useState("100")
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    api<{ success: boolean; data: Sender[] }>("/api/dashboard/senders")
+      .then((response) => {
+        if (!active) return
+        const available = response.data.filter((sender) => sender.isActive)
+        setSenders(available)
+        const configuredDefault = process.env.NEXT_PUBLIC_DEFAULT_SENDER_ID
+        setSenderId(available.find((sender) => sender.id === configuredDefault)?.id ?? available[0]?.id ?? "")
+      })
+      .catch((caught: unknown) => {
+        if (active) setSenderLoadError(caught instanceof Error ? caught.message : "Could not load senders.")
+      })
+      .finally(() => {
+        if (active) setIsLoadingSenders(false)
+      })
+    return () => { active = false }
+  }, [])
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -62,8 +86,8 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(senderId.trim())) {
-      setError("Enter a valid sender ID. The schedule API requires a configured sender.")
+    if (!senderId) {
+      setError("Select an active sender before scheduling this campaign.")
       return
     }
     if (!emails.length) {
@@ -89,7 +113,7 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
     setIsSubmitting(true)
     try {
       const result = await scheduleCampaign({
-        senderId: senderId.trim(),
+        senderId,
         name: subject.trim(),
         subject: subject.trim(),
         body,
@@ -138,11 +162,12 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
         <form className="space-y-5 p-5 sm:p-7" onSubmit={handleSubmit}>
           <div>
             <label className={labelClass} htmlFor="campaign-sender">Send from</label>
-            <select id="campaign-sender" disabled={!senderId} value={senderId ? "configured" : ""} className="h-9 w-full rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60">
-              <option value="">Sender selection is not available yet</option>
-              {senderId && <option value="configured">Default sender connected</option>}
+            <select id="campaign-sender" disabled={isLoadingSenders || senders.length === 0} value={senderId} onChange={(event) => setSenderId(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60">
+              {isLoadingSenders && <option value="">Loading senders…</option>}
+              {!isLoadingSenders && senders.length === 0 && <option value="">No active senders configured</option>}
+              {senders.map((sender) => <option key={sender.id} value={sender.id}>{sender.name ? `${sender.name} · ${sender.email}` : sender.email}</option>)}
             </select>
-            <p className={helperClass}>{senderId ? "Using the configured default sender." : "Sender management is not exposed by the backend yet. Campaign scheduling is disabled until a default sender is configured."}</p>
+            <p className={helperClass}>{senderLoadError ?? (senders.length ? "Choose which connected sender will deliver this campaign." : "Add and activate a sender in Settings before scheduling.")}</p>
           </div>
 
           <div>
@@ -173,9 +198,9 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <div className="sm:col-span-1">
-              <label className={labelClass} htmlFor="start-time">Start time</label>
-              <Input id="start-time" type="datetime-local" value={startTime} onChange={(event) => setStartTime(event.target.value)} required />
+            <div className="sm:col-span-3">
+              <p className="text-sm font-medium">Start time</p>
+              <DatePickerTime id="start-time" value={startTime} onChange={setStartTime} />
             </div>
             <div>
               <label className={labelClass} htmlFor="email-delay">Delay (seconds)</label>
@@ -192,7 +217,7 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
 
           <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={isSubmitting || !senderId} title={!senderId ? "Configure NEXT_PUBLIC_DEFAULT_SENDER_ID to enable scheduling" : undefined}>
+            <Button type="submit" disabled={isSubmitting || isLoadingSenders || !senderId} title={!senderId ? "Configure an active sender in Settings to enable scheduling" : undefined}>
               {isSubmitting ? <><span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" /> Scheduling…</> : "Schedule campaign"}
             </Button>
           </div>

@@ -48,6 +48,7 @@ The backfill reads sent rows from PostgreSQL in batches and re-indexes by stable
 - `POST /api/campaigns` — create a scheduled campaign transactionally with recipient rows and send outbox events.
 - `GET /api/dashboard/me`, `/senders`, `/campaigns`, `/emails` — authenticated dashboard data.
 - `POST /api/dashboard/senders` — add a sender and encrypt its SMTP password.
+- `POST /api/dashboard/senders/:id/verify` - verify an owned, active sender SMTP connection without sending an email.
 - `GET /api/search/emails?q=...&page=1&limit=20` — authenticated Elasticsearch search, hydrated from PostgreSQL.
 - `/api/slack/connect`, `/callback`, `/status`, `/channels`, `/channel`, `/disconnect` — Slack OAuth and settings.
 - `/admin/queues` — Bull Board, protected with HTTP Basic authentication.
