@@ -1,9 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Campaign, type EmailRow, type Sender } from "@/lib/api";
-import { getAuthClient, isAuthConfigured } from "@/lib/auth";
 import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 
@@ -18,10 +16,8 @@ function parseRecipients(raw: string) {
 }
 const when = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
-export function Workspace({ settingsOnly = false, showQueueMonitor = false }: { settingsOnly?: boolean; showQueueMonitor?: boolean }) {
-  const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+export function Workspace({ settingsOnly = false, showQueueMonitor = false, initialUser }: { settingsOnly?: boolean; showQueueMonitor?: boolean; initialUser: User }) {
+  const user = initialUser;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -72,25 +68,8 @@ export function Workspace({ settingsOnly = false, showQueueMonitor = false }: { 
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const auth = getAuthClient();
-        if (!auth) return;
-        const result = await auth.adapter.getSession();
-        if (!active) return;
-        if (result.data?.user) {
-          setUser(result.data.user);
-          await refresh();
-          if (settingsOnly) await loadSlack();
-        }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Unable to check your session");
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => { active = false; };
+    void refresh();
+    if (settingsOnly) void loadSlack();
   }, [refresh, loadSlack, settingsOnly]);
 
   async function schedule(event: React.FormEvent<HTMLFormElement>) {
@@ -138,16 +117,6 @@ export function Workspace({ settingsOnly = false, showQueueMonitor = false }: { 
       setVerifyingSenderId(null);
     }
   }
-  async function login() {
-    const auth = getAuthClient();
-    if (!auth) { setError("Google sign-in is not configured. Set NEXT_PUBLIC_NEON_AUTH_URL in frontend/.env.local and restart the frontend."); return; }
-    try { await auth.adapter.signIn.social({ provider: "google", callbackURL: window.location.origin }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Google sign-in could not start."); }
-  }
-
-  if (loading) return <main className="center-state">Loading your workspace…</main>;
-  if (!user) return <main className="login-shell"><section className="login-card"><div className="brand-mark">R</div><p className="eyebrow">OUTREACH WORKSPACE</p><h1>Send thoughtful emails, at scale.</h1><p className="muted">Plan campaigns, schedule delivery, and see every message in one place.</p><button className="google-button" disabled={!isAuthConfigured()} onClick={() => void login()}><b>G</b> Continue with Google</button>{!isAuthConfigured() ? <p className="fine-print" role="status">Google sign-in needs setup. Set <code>NEXT_PUBLIC_NEON_AUTH_URL</code> in <code>frontend/.env.local</code> and restart the frontend.</p> : <p className="fine-print">Secured by Neon Auth.</p>}{error && <p className="alert" role="alert">{error}</p>}</section></main>;
-
   const sentCount = emails.filter((email) => email.status === "sent").length;
   const queuedCount = emails.filter((email) => ["scheduled", "processing"].includes(email.status)).length;
   const title = settingsOnly ? "Workspace settings" : ({ overview: "Good day", campaigns: "Campaigns", scheduled: "Scheduled emails", sent: "Sent emails", search: "Search emails" }[section]);

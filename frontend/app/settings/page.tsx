@@ -13,5 +13,13 @@ async function AuthenticatedSettings() {
   await connection()
   const { data: session } = await auth.getSession()
   if (!session?.user) redirect("/login")
-  return <Workspace settingsOnly showQueueMonitor={session.user.emailVerified && isQueueAdmin(session.user.email)} />
+  return <Workspace
+    settingsOnly
+    initialUser={{
+      name: session.user.name || "ReachInbox user",
+      email: session.user.email,
+      image: session.user.image || null,
+    }}
+    showQueueMonitor={session.user.emailVerified && isQueueAdmin(session.user.email)}
+  />
 }
