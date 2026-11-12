@@ -1,5 +1,6 @@
 
 import "../config/env.js";
+import { hostname } from "node:os";
 import { Worker, Job, DelayedError } from "bullmq";
 import { and, eq } from "drizzle-orm";
 
@@ -18,6 +19,13 @@ import {
   EmailJobData,
   emailQueue,
 } from "../queue/email.queue.js";
+import {
+  QUEUE_MONITOR_INTERVAL_MS,
+  QUEUE_WORKER_HEARTBEATS_KEY,
+  QUEUE_WORKER_HEARTBEAT_TTL_SECONDS,
+  QUEUE_WORKER_LAST_SUCCESS_KEY,
+  workerHeartbeatKey,
+} from "../queue/monitoring.js";
 
 import {
   redisConnection,
@@ -87,11 +95,19 @@ async function processEmail(
     return;
   }
 
-  if (record.email.status !== "scheduled") {
+  const attemptsLimit = job.opts.attempts ?? 1;
+  const requeuedFailedJob = record.email.status === "failed" && job.attemptsMade >= attemptsLimit;
+  if (record.email.status !== "scheduled" && !requeuedFailedJob) {
     console.log(
       `Skipping ${emailId}: current status is ${record.email.status}`
     );
     return;
+  }
+
+  if (requeuedFailedJob) {
+    const [rearmed] = await db.update(emails).set({ status: "scheduled", error: null, updatedAt: new Date() })
+      .where(and(eq(emails.id, emailId), eq(emails.status, "failed"))).returning({ id: emails.id });
+    if (!rearmed) return;
   }
 
   if (!record.sender.isActive) {
@@ -328,10 +344,15 @@ worker.on("ready", () => {
   console.log(
     `Email worker ready. Concurrency: ${concurrency}`
   );
+  void publishWorkerHeartbeat();
+  if (!heartbeatTimer) heartbeatTimer = setInterval(() => void publishWorkerHeartbeat(), QUEUE_MONITOR_INTERVAL_MS);
 });
 
 worker.on("completed", (job) => {
   console.log(`Job completed: ${job.id}`);
+  void redisConnection.set(QUEUE_WORKER_LAST_SUCCESS_KEY, new Date().toISOString()).catch((error) => {
+    console.error("Unable to update worker success heartbeat:", error instanceof Error ? error.message : "unknown error");
+  });
 });
 
 worker.on("failed", (job, error) => {
@@ -346,6 +367,27 @@ worker.on("error", (error) => {
 });
 
 let shuttingDown = false;
+const workerId = `${hostname()}:${process.pid}`;
+let heartbeatTimer: NodeJS.Timeout | null = null;
+
+async function publishWorkerHeartbeat() {
+  if (!worker.isRunning() || redisConnection.status !== "ready") return;
+  const now = Date.now();
+  const heartbeat = {
+    workerId,
+    concurrency,
+    lastHeartbeatAt: new Date(now).toISOString(),
+  };
+  try {
+    await redisConnection.multi()
+      .zadd(QUEUE_WORKER_HEARTBEATS_KEY, now + QUEUE_WORKER_HEARTBEAT_TTL_SECONDS * 1000, workerId)
+      .set(workerHeartbeatKey(workerId), JSON.stringify(heartbeat), "EX", QUEUE_WORKER_HEARTBEAT_TTL_SECONDS)
+      .zremrangebyscore(QUEUE_WORKER_HEARTBEATS_KEY, "-inf", now)
+      .exec();
+  } catch (error) {
+    console.error("Unable to update worker heartbeat:", error instanceof Error ? error.message : "unknown error");
+  }
+}
 
 async function shutdown() {
   if (shuttingDown) {
@@ -357,6 +399,11 @@ async function shutdown() {
   console.log("Shutting down email worker...");
 
   try {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    await redisConnection.multi()
+      .zrem(QUEUE_WORKER_HEARTBEATS_KEY, workerId)
+      .del(workerHeartbeatKey(workerId))
+      .exec();
     await stopOutboxPublisher();
     await worker.close();
     await emailQueue.close();

@@ -2,28 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import Link from "next/link"
 import {
   ArrowClockwiseIcon,
   CalendarDotsIcon,
   CheckCircleIcon,
   EnvelopeSimpleIcon,
-  GearSixIcon,
   MagnifyingGlassIcon,
   PlusIcon,
-  SignOutIcon,
 } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ComposeDialog } from "@/components/dashboard/compose-dialog"
+import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar"
 import { searchSentEmails, type SentEmail } from "@/lib/dashboard-api"
 import { api } from "@/lib/api"
-import { signOut } from "@/app/account/actions"
 
-type User = { name: string; email: string; image: string | null }
+type User = { name: string; email: string; image: string | null; isQueueAdmin: boolean }
 type ScheduledCampaign = { id: string; subject: string; count: number; startTime: string; status: string }
 type CampaignListResponse = {
   success: boolean
@@ -36,10 +32,6 @@ type CampaignListResponse = {
   }>
 }
 type SentEmailsListResponse = { success: boolean; data: SentEmail[]; page: number; limit: number; total: number }
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "RI"
-}
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(date))
@@ -175,43 +167,9 @@ export function DashboardApp({ user }: { user: User }) {
   }
 
   return (
-    <main className="min-h-svh bg-muted/35 text-foreground">
-      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link href="/dashboard" className="flex shrink-0 items-center gap-2.5" aria-label="ReachInbox dashboard">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <EnvelopeSimpleIcon weight="bold" aria-hidden="true" />
-            </span>
-            <span className="text-base font-semibold tracking-tight">reachInbox</span>
-          </Link>
-
-          <div className="flex min-w-0 items-center gap-3">
-            <Link href="/settings" className="inline-flex h-7 shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-colors hover:bg-muted">
-              <GearSixIcon aria-hidden="true" /> Settings
-            </Link>
-            <div className="hidden min-w-0 text-right sm:block">
-              <p className="truncate text-sm font-medium">{user.name}</p>
-              <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-            </div>
-            <Avatar className="size-9 border">
-              <AvatarImage src={user.image ?? undefined} alt={user.name} />
-              <AvatarFallback>{initials(user.name)}</AvatarFallback>
-            </Avatar>
-            <form action={signOut}>
-              <Button type="submit" variant="outline" size="sm" className="gap-2">
-                <SignOutIcon aria-hidden="true" />
-                <span className="hidden sm:inline">Log out</span>
-              </Button>
-            </form>
-          </div>
-        </div>
-        <div className="border-t bg-muted/20 sm:hidden">
-          <div className="mx-auto max-w-7xl px-4 py-2 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{user.name}</span><span className="mx-2">·</span>{user.email}
-          </div>
-        </div>
-      </header>
-
+    <div className="min-h-svh bg-muted/35 text-foreground">
+      <DashboardSidebar user={user} showQueueMonitor={user.isQueueAdmin} />
+      <main className="min-h-svh lg:ml-64">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
         <section className="mb-7 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
@@ -346,6 +304,7 @@ export function DashboardApp({ user }: { user: User }) {
       </div>
 
       {isComposeOpen && <ComposeDialog onClose={() => setIsComposeOpen(false)} onScheduled={addScheduledCampaign} />}
-    </main>
+      </main>
+    </div>
   )
 }

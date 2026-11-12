@@ -4,6 +4,7 @@ import { connection } from "next/server"
 
 import { DashboardApp } from "@/components/dashboard/dashboard-app"
 import { auth } from "@/lib/auth/server"
+import { isQueueAdmin } from "@/lib/admin"
 
 export default function DashboardPage() {
   return (
@@ -24,6 +25,7 @@ async function AuthenticatedDashboard() {
         name: session.user.name || "ReachInbox user",
         email: session.user.email,
         image: session.user.image || null,
+        isQueueAdmin: session.user.emailVerified && isQueueAdmin(session.user.email),
       }}
     />
   )

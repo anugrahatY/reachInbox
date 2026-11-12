@@ -8,6 +8,7 @@ import campaignRoutes from "./routes/campaign.routes.js";
 import slackRoutes from "./routes/slack.routes.js";
 import searchRoutes from "./routes/search.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
+import queueMonitorRoutes from "./routes/queue-monitor.routes.js";
 
 import {
   initializeEmailIndex,
@@ -41,6 +42,7 @@ app.use("/api/campaigns", campaignRoutes);
 app.use("/api/slack", slackRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/queues", queueMonitorRoutes);
 
 app.use("/admin/queues", queueDashboardRoutes);
 

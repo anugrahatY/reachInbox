@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Campaign, type EmailRow, type Sender } from "@/lib/api";
 import { getAuthClient, isAuthConfigured } from "@/lib/auth";
+import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar";
 
 type User = { name?: string; email?: string; image?: string | null };
 type Section = "overview" | "campaigns" | "scheduled" | "sent" | "search";
@@ -17,7 +17,7 @@ function parseRecipients(raw: string) {
 }
 const when = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
-export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) {
+export function Workspace({ settingsOnly = false, showQueueMonitor = false }: { settingsOnly?: boolean; showQueueMonitor?: boolean }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -137,7 +137,6 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
       setVerifyingSenderId(null);
     }
   }
-  async function logout() { const auth = getAuthClient(); if (!auth) return; await auth.adapter.signOut(); setUser(null); router.refresh(); }
   async function login() {
     const auth = getAuthClient();
     if (!auth) { setError("Google sign-in is not configured. Set NEXT_PUBLIC_NEON_AUTH_URL in frontend/.env.local and restart the frontend."); return; }
@@ -153,12 +152,10 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
   const title = settingsOnly ? "Workspace settings" : ({ overview: "Good day", campaigns: "Campaigns", scheduled: "Scheduled emails", sent: "Sent emails", search: "Search emails" }[section]);
   const visibleEmails = section === "sent" ? emails.filter((row) => row.status === "sent") : emails.filter((row) => row.status === "scheduled" || row.status === "processing");
 
-  return <div className="app-shell">
-    <aside className="sidebar"><Link className="brand" href="/"><span className="brand-mark small">R</span>reach<span>Inbox</span></Link><p className="nav-label">WORKSPACE</p><nav aria-label="Main navigation">
-      {(["overview", "campaigns", "scheduled", "sent", "search"] as Section[]).map((key) => <button key={key} className={`nav-item ${section === key && !settingsOnly ? "active" : ""}`} onClick={() => { setSection(key); if (settingsOnly) router.push("/"); }}>{({ overview: "▦", campaigns: "✉", scheduled: "◷", sent: "✓", search: "⌕" })[key]} <span>{({ overview: "Overview", campaigns: "Campaigns", scheduled: "Scheduled emails", sent: "Sent emails", search: "Email search" })[key]}</span></button>)}
-      <Link className={`nav-item ${settingsOnly ? "active" : ""}`} href="/settings">⚙ <span>Settings</span></Link>
-    </nav><div className="sidebar-bottom"><i /> Queue is ready</div></aside>
-    <main className="main-panel"><header className="topbar"><div><p className="eyebrow">REACHINBOX / {settingsOnly ? "SETTINGS" : section.toUpperCase()}</p><h1>{title}<em>{!settingsOnly && section === "overview" ? "." : ""}</em></h1></div><div className="profile">{user.image ? <img src={user.image} alt="" /> : <span className="avatar-fallback">{(user.name ?? "U").slice(0, 1)}</span>}<div><b>{user.name ?? "ReachInbox user"}</b><small>{user.email}</small></div><button className="icon-button" title="Log out" aria-label="Log out" onClick={() => void logout()}>↗</button></div></header>
+  return <div className="min-h-svh bg-muted/35 text-foreground">
+    <DashboardSidebar user={{ name: user.name ?? "ReachInbox user", email: user.email ?? "", image: user.image ?? null }} showQueueMonitor={showQueueMonitor} />
+    <main className="min-h-svh p-4 sm:p-6 lg:ml-64 lg:p-10"><div className="mx-auto max-w-5xl">
+      <div className="mb-7"><p className="eyebrow">WORKSPACE</p><h1 className="text-2xl font-semibold tracking-tight">{title}</h1><p className="mt-2 text-sm text-muted-foreground">Manage your senders and integrations.</p></div>
       {error && <div className="alert" role="alert">{error}<button onClick={() => setError("")} aria-label="Dismiss">×</button></div>}
       {successMessage && <div className="success-message" role="status">{successMessage}<button onClick={() => setSuccessMessage("")} aria-label="Dismiss">×</button></div>}
       {settingsOnly ? <><section className="settings-card"><div className="section-heading"><div><p className="eyebrow">INTEGRATIONS</p><h2>Slack notifications</h2><p className="muted">Get notified when an hourly limit pauses sending.</p></div><span className={`pill ${slack.connected ? "success" : ""}`}>{slack.connected ? "Connected" : "Not connected"}</span></div>
@@ -175,7 +172,7 @@ export function Workspace({ settingsOnly = false }: { settingsOnly?: boolean }) 
         {section === "search" && <section className="panel"><Heading eyebrow="ELASTICSEARCH" title="Find an email"/><form className="search-form" onSubmit={(e) => void runSearch(e)}><input aria-label="Search emails" placeholder="Recipient, subject, or message" value={query} onChange={(e) => setQuery(e.target.value)}/><button className="button primary" disabled={busy}>Search</button></form>{searched ? <EmailTable rows={searchRows}/> : <Empty text="Search your email content and recipients."/>}</section>}
       </div>}
       <footer className="footer-note">Times use your local timezone. Campaign timestamps are stored in UTC.</footer>
-    </main>
+    </div></main>
 
     {compose && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setCompose(false); }}><section className="compose-modal" role="dialog" aria-modal="true" aria-labelledby="compose-title"><div className="modal-heading"><div><p className="eyebrow">NEW OUTREACH</p><h2 id="compose-title">Compose campaign</h2></div><button className="icon-button" aria-label="Close" onClick={() => setCompose(false)}>×</button></div><form className="compose-form" onSubmit={(e) => void schedule(e)}>
       <label>Sender<select required value={senderId} onChange={(e) => setSenderId(e.target.value)}><option value="">Choose an active sender</option>{senders.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name ? `${s.name} · ` : ""}{s.email}</option>)}</select></label>{!senders.length && <p className="warning">No sender is configured for this account yet.</p>}

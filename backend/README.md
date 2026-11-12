@@ -93,3 +93,10 @@ Google login and authenticated frontend workflows require the Neon Auth URL, Goo
 - SMTP delivery cannot guarantee exactly once if a process crashes after provider acceptance but before the database records success.
 - Ethereal SMTP is useful for previews but does not deliver to real inboxes.
 - No cron scheduler is used; BullMQ delayed jobs and the outbox runner handle timing.
+# Queue monitoring
+
+The email worker queue monitor uses the existing `email-queue` BullMQ queue and Redis connection. Set `ADMIN_EMAILS` to a comma-separated list of verified Neon Auth emails allowed to use the queue APIs and dashboard. Queue APIs under `/api/queues` require a Neon bearer token and an allowlisted email.
+
+Bull Board is mounted at `/admin/queues` and protected by the backend Basic Auth values `BULL_BOARD_USER` and `BULL_BOARD_PASSWORD`. The frontend exposes it through its same-origin `/admin/queues` proxy, which also checks the signed-in Neon session and the same admin allowlist. Configure `ADMIN_EMAILS`, `BULL_BOARD_USER`, and `BULL_BOARD_PASSWORD` in both server environments. Leave `ADMIN_EMAILS` empty to deny access.
+
+The worker publishes a short-lived Redis heartbeat every five seconds while running. Health reports an unavailable worker when no live heartbeat exists; Redis connectivity alone is not used as a worker health signal.

@@ -68,7 +68,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       [user] = await db.insert(users).values({ googleId: payload.sub!, email, name, avatar }).returning();
     }
     res.locals.userId = user!.id;
-    res.locals.authUser = { id: user!.id, name: user!.name, email: user!.email, avatar: user!.avatar };
+    res.locals.authUser = { id: user!.id, name: user!.name, email: user!.email, avatar: user!.avatar, emailVerified: payload.email_verified === true };
     next();
   } catch (error) {
     next(error);
