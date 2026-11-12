@@ -1,5 +1,6 @@
 
 import "../config/env.js";
+import { validateEnvironment } from "../config/validate-environment.js";
 import { hostname } from "node:os";
 import { Worker, Job, DelayedError } from "bullmq";
 import { and, eq } from "drizzle-orm";
@@ -431,6 +432,7 @@ process.on("SIGINT", () => {
 });
 
 async function start() {
+  validateEnvironment("worker");
   void worker.run();
 
   void startOutboxPublisher();

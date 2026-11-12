@@ -27,6 +27,10 @@ See `.env.example` for the complete name list. Key settings:
 
 Never commit `.env` or include secret values in logs.
 
+## Docker Compose deployment
+
+See [DEPLOY_DOCKER_COMPOSE.md](./DEPLOY_DOCKER_COMPOSE.md) for deployment on an Azure Linux VM using Docker Compose. The compose stack runs the existing API, worker, Redis, Elasticsearch, and frontend services.
+
 ## Useful commands
 
 ```bash

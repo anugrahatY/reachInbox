@@ -126,6 +126,33 @@ router.get("/campaigns", async (req, res) => {
   res.json({ success: true, data: rows, total, page, limit });
 });
 
+router.get("/campaigns/:id", async (req, res) => {
+  const campaignId = req.params.id;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(campaignId)) {
+    res.status(400).json({ success: false, message: "Invalid campaign ID" });
+    return;
+  }
+
+  const [campaign] = await db.select({
+    id: campaigns.id,
+    name: campaigns.name,
+    subject: campaigns.subject,
+    body: campaigns.body,
+    status: campaigns.status,
+    startTime: campaigns.startTime,
+  }).from(campaigns).where(and(
+    eq(campaigns.id, campaignId),
+    eq(campaigns.userId, authenticatedUserId(res)),
+  )).limit(1);
+
+  if (!campaign) {
+    res.status(404).json({ success: false, message: "Campaign not found" });
+    return;
+  }
+
+  res.json({ success: true, data: campaign });
+});
+
 router.get("/emails", async (req, res) => {
   const requestedStatus = typeof req.query.status === "string" ? req.query.status : "all";
   if (!(["all", "scheduled", "sent", "failed", "processing"] as const).includes(requestedStatus as "all" | "scheduled" | "sent" | "failed" | "processing")) {

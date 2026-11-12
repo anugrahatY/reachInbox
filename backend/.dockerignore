@@ -1,12 +1,13 @@
 node_modules
+dist
 .git
 .env
 .env.*
 !.env.example
-npm-debug.log
 Dockerfile
 README.md
 coverage
-dist
+npm-debug.log
+*.log
 uploads
 logs
