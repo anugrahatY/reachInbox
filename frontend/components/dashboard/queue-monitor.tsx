@@ -12,10 +12,10 @@ import {
   XIcon,
 } from "@phosphor-icons/react"
 import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/lib/api"
+import { StatusBadge } from "@/components/dashboard/status-badge"
 
 type User = { name: string; email: string; image: string | null }
 type QueueCounts = { waiting: number; active: number; delayed: number; completed: number; failed: number; paused: number; total: number }
@@ -48,13 +48,6 @@ function dateTime(value: number | string | null) {
   if (value === null) return "—"
   const date = typeof value === "number" ? new Date(value) : new Date(value)
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date)
-}
-
-function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "failed") return "destructive"
-  if (status === "active") return "default"
-  if (status === "completed") return "secondary"
-  return "outline"
 }
 
 function StatePill({ label, healthy }: { label: string; healthy: boolean | null }) {
@@ -182,7 +175,7 @@ export function QueueMonitor({ user }: { user: User }) {
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead className="bg-muted/30 text-xs text-muted-foreground"><tr><th className="px-4 py-3 font-medium">Job ID</th><th className="px-4 py-3 font-medium">Email ID</th><th className="px-4 py-3 font-medium">Campaign ID</th><th className="px-4 py-3 font-medium">Status</th><th className="px-4 py-3 font-medium">Attempts</th><th className="px-4 py-3 font-medium">Created</th><th className="px-4 py-3 text-right font-medium">Actions</th></tr></thead>
               <tbody className="divide-y">
-                {loading && jobs.length === 0 ? Array.from({ length: 5 }, (_, index) => <tr key={index}>{Array.from({ length: 7 }, (_, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-4 w-20" /></td>)}</tr>) : jobs.map((job) => <tr key={job.jobId} className="hover:bg-muted/15"><td className="max-w-48 truncate px-4 py-3 font-mono text-xs" title={job.jobId}>{job.jobId}</td><td className="max-w-40 truncate px-4 py-3 font-mono text-xs" title={job.emailId ?? "—"}>{job.emailId ?? "—"}</td><td className="max-w-40 truncate px-4 py-3 font-mono text-xs" title={job.campaignId ?? "—"}>{job.campaignId ?? "—"}</td><td className="px-4 py-3"><Badge variant={statusVariant(job.status)}>{job.status}</Badge></td><td className="px-4 py-3 tabular-nums">{job.attemptsMade}</td><td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{dateTime(job.timestamp)}</td><td className="px-4 py-3"><div className="flex justify-end gap-2"><Button variant="outline" size="sm" onClick={() => void openDetails(job.jobId)}><EyeIcon />Details</Button>{job.status === "failed" && <Button variant="outline" size="sm" disabled={retrying === job.jobId} onClick={() => void retryJob(job)}><ArrowCounterClockwiseIcon />{retrying === job.jobId ? "Retrying…" : "Retry"}</Button>}</div></td></tr>)}
+                {loading && jobs.length === 0 ? Array.from({ length: 5 }, (_, index) => <tr key={index}>{Array.from({ length: 7 }, (_, cell) => <td key={cell} className="px-4 py-4"><Skeleton className="h-4 w-20" /></td>)}</tr>) : jobs.map((job) => <tr key={job.jobId} className="hover:bg-muted/15"><td className="max-w-48 truncate px-4 py-3 font-mono text-xs" title={job.jobId}>{job.jobId}</td><td className="max-w-40 truncate px-4 py-3 font-mono text-xs" title={job.emailId ?? "—"}>{job.emailId ?? "—"}</td><td className="max-w-40 truncate px-4 py-3 font-mono text-xs" title={job.campaignId ?? "—"}>{job.campaignId ?? "—"}</td><td className="px-4 py-3"><StatusBadge status={job.status} /></td><td className="px-4 py-3 tabular-nums">{job.attemptsMade}</td><td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{dateTime(job.timestamp)}</td><td className="px-4 py-3"><div className="flex justify-end gap-2"><Button variant="outline" size="sm" onClick={() => void openDetails(job.jobId)}><EyeIcon />Details</Button>{job.status === "failed" && <Button variant="outline" size="sm" disabled={retrying === job.jobId} onClick={() => void retryJob(job)}><ArrowCounterClockwiseIcon />{retrying === job.jobId ? "Retrying…" : "Retry"}</Button>}</div></td></tr>)}
                 {!loading && jobs.length === 0 && <tr><td colSpan={7} className="px-6 py-16 text-center"><div className="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-muted"><CheckCircleIcon className="size-5 text-muted-foreground" /></div><p className="text-sm font-medium">No {status === "all" ? "queue" : status} jobs found</p><p className="mt-1 text-sm text-muted-foreground">Jobs will appear here when they enter the email queue.</p></td></tr>}
               </tbody>
             </table>

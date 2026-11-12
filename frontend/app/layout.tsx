@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`h-full antialiased font-mono ${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" data-theme="graphite" className={`h-full antialiased font-mono ${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable}`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   )

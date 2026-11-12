@@ -7,6 +7,7 @@ import {
   CalendarDotsIcon,
   CheckCircleIcon,
   EnvelopeSimpleIcon,
+  EyeIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from "@phosphor-icons/react"
@@ -15,7 +16,9 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ComposeDialog } from "@/components/dashboard/compose-dialog"
+import { CampaignMessageDialog } from "@/components/dashboard/campaign-message-dialog"
 import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar"
+import { StatusBadge } from "@/components/dashboard/status-badge"
 import { searchSentEmails, type SentEmail } from "@/lib/dashboard-api"
 import { api } from "@/lib/api"
 
@@ -50,6 +53,7 @@ function EmptyState({ icon, title, detail }: { icon: React.ReactNode; title: str
 export function DashboardApp({ user }: { user: User }) {
   const router = useRouter()
   const [isComposeOpen, setIsComposeOpen] = useState(false)
+  const [previewCampaignId, setPreviewCampaignId] = useState<string | null>(null)
   const [scheduled, setScheduled] = useState<ScheduledCampaign[]>([])
   const [isLoadingScheduled, setIsLoadingScheduled] = useState(true)
   const [scheduledError, setScheduledError] = useState<string | null>(null)
@@ -210,8 +214,8 @@ export function DashboardApp({ user }: { user: User }) {
                   <ArrowClockwiseIcon aria-hidden="true" className={isLoadingScheduled ? "animate-spin" : undefined} /> Refresh
                 </Button>
               </div>
-              <div className="hidden grid-cols-[minmax(0,1fr)_110px_170px_110px] gap-4 border-b bg-muted/30 px-5 py-3 text-xs font-medium text-muted-foreground sm:grid">
-                <span>Campaign</span><span>Recipients</span><span>Starts</span><span>Status</span>
+              <div className="hidden grid-cols-[minmax(0,1fr)_110px_170px_110px_110px] gap-4 border-b bg-muted/30 px-5 py-3 text-xs font-medium text-muted-foreground sm:grid">
+                <span>Campaign</span><span>Recipients</span><span>Starts</span><span>Status</span><span>Message</span>
               </div>
               {isLoadingScheduled ? (
                 <EmptyState icon={<span className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />} title="Loading scheduled campaigns" detail="Fetching campaign activity from your workspace." />
@@ -226,11 +230,12 @@ export function DashboardApp({ user }: { user: User }) {
                   />
                 </div>
               ) : scheduled.map((campaign) => (
-                <div key={campaign.id} className="grid gap-2 border-b px-5 py-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_110px_170px_110px] sm:items-center sm:gap-4">
+                <div key={campaign.id} className="grid gap-2 border-b px-5 py-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_110px_170px_110px_110px] sm:items-center sm:gap-4">
                   <div className="min-w-0"><p className="truncate text-sm font-medium">{campaign.subject}</p><p className="mt-1 truncate text-xs text-muted-foreground">{campaign.id}</p></div>
                   <Badge variant="secondary">{campaign.count}</Badge>
                   <span className="text-sm text-muted-foreground">{formatDate(campaign.startTime)}</span>
-                  <Badge variant="outline">{campaign.status === "processing" ? "Sending" : "Scheduled"}</Badge>
+                  <StatusBadge status={campaign.status} label={campaign.status === "processing" ? "Sending" : "Scheduled"} />
+                  <Button type="button" variant="ghost" size="sm" className="justify-start sm:justify-center" onClick={() => setPreviewCampaignId(campaign.id)}><EyeIcon aria-hidden="true" /> View email</Button>
                 </div>
               ))}
               {!isLoadingScheduled && !scheduledError && campaignTotal > 20 && (
@@ -248,8 +253,8 @@ export function DashboardApp({ user }: { user: User }) {
           <TabsContent value="sent" className="mt-0">
             <form onSubmit={handleSearch} className="flex flex-col gap-2 border-b py-4 sm:flex-row">
               <div className="relative flex-1">
-                <MagnifyingGlassIcon aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input aria-label="Search sent emails" className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by recipient, subject, or body" />
+                <MagnifyingGlassIcon aria-hidden="true" className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input aria-label="Search sent emails" className="sent-email-search-input h-10 w-full rounded-md border bg-background pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by recipient, subject, or body" />
               </div>
               <Button type="submit" variant="outline" className="gap-2" disabled={isSearching || !query.trim()}>
                 {isSearching ? <span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" /> : <MagnifyingGlassIcon aria-hidden="true" />}
@@ -276,14 +281,14 @@ export function DashboardApp({ user }: { user: User }) {
                     <section key={campaignId}>
                       <div className="flex items-center justify-between bg-muted/20 px-5 py-3">
                         <h3 className="truncate text-sm font-semibold">{campaignName}</h3>
-                        <span className="ml-3 shrink-0 text-xs text-muted-foreground">{emails.length} sent</span>
+                        <div className="ml-3 flex shrink-0 items-center gap-2"><span className="text-xs text-muted-foreground">{emails.length} sent</span><Button type="button" variant="ghost" size="sm" onClick={() => setPreviewCampaignId(campaignId)}><EyeIcon aria-hidden="true" /> View email</Button></div>
                       </div>
                       <div className="divide-y">
                         {emails.map((email) => (
                           <article key={email.id} className="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_180px_110px] sm:items-center">
                             <div className="min-w-0"><p className="truncate text-sm font-medium">{email.subject}</p><p className="mt-1 truncate text-sm text-muted-foreground">To {email.recipient}</p></div>
                             <time className="text-xs text-muted-foreground" dateTime={email.sentAt ?? email.scheduledAt}>{formatDate(email.sentAt ?? email.scheduledAt)}</time>
-                            <Badge variant="secondary">Sent</Badge>
+                            <StatusBadge status="sent" />
                           </article>
                         ))}
                       </div>
@@ -304,6 +309,7 @@ export function DashboardApp({ user }: { user: User }) {
       </div>
 
       {isComposeOpen && <ComposeDialog onClose={() => setIsComposeOpen(false)} onScheduled={addScheduledCampaign} />}
+      {previewCampaignId && <CampaignMessageDialog campaignId={previewCampaignId} onClose={() => setPreviewCampaignId(null)} />}
       </main>
     </div>
   )

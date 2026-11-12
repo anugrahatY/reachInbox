@@ -42,6 +42,18 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow
+    const previousPaddingRight = document.body.style.paddingRight
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth
+    document.body.style.overflow = "hidden"
+    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.body.style.paddingRight = previousPaddingRight
+    }
+  }, [])
+
+  useEffect(() => {
     let active = true
     api<{ success: boolean; data: Sender[] }>("/api/dashboard/senders")
       .then((response) => {
@@ -146,7 +158,7 @@ export function ComposeDialog({ onClose, onScheduled }: Props) {
       <section
         aria-labelledby="compose-title"
         aria-modal="true"
-        className="max-h-[96svh] w-full overflow-y-auto rounded-t-2xl border bg-background shadow-2xl sm:max-w-2xl sm:rounded-2xl"
+        className="theme-scrollbar max-h-[96svh] w-full overflow-y-auto rounded-t-2xl border bg-background shadow-2xl sm:max-w-2xl sm:rounded-2xl"
         role="dialog"
       >
         <div className="sticky top-0 z-10 flex items-start justify-between border-b bg-background px-5 py-4 sm:px-7">

@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { EnvelopeSimpleIcon, GaugeIcon, GearSixIcon, SignOutIcon } from "@phosphor-icons/react"
 import { cn } from "cn"
@@ -28,8 +29,9 @@ export function DashboardSidebar({ showQueueMonitor = false, user }: { showQueue
       <div className="flex flex-col gap-3 lg:h-full lg:gap-8">
         <div className="flex items-center justify-between gap-3 lg:block">
           <Link href="/dashboard" className="flex shrink-0 items-center gap-2.5" aria-label="ReachInbox dashboard">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><EnvelopeSimpleIcon weight="bold" aria-hidden="true" /></span>
-            <span className="text-base font-semibold tracking-tight">reachInbox</span>
+            <span className="logo-banner block h-12 w-40 overflow-hidden rounded-md px-2 sm:h-14 sm:w-48 lg:h-16 lg:w-full">
+              <Image src="/ReachInbox_Logo.png" alt="ReachInbox" width={2172} height={724} priority className="h-full w-full object-cover object-center" />
+            </span>
           </Link>
           <div className="flex min-w-0 items-center gap-2 lg:hidden">
             <Avatar className="size-8 border"><AvatarImage src={user.image ?? undefined} alt={user.name} /><AvatarFallback>{initials(user.name)}</AvatarFallback></Avatar>
